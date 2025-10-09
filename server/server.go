@@ -3,8 +3,8 @@ package main
 import (
 	"bufio"
 	"flag"
-	"net"
 	"fmt"
+	"net"
 )
 
 type Message struct {
@@ -21,6 +21,11 @@ func acceptConns(ln net.Listener, conns chan net.Conn) {
 	// TODO: all
 	// Continuously accept a network connection from the Listener
 	// and add it to the channel for handling connections.
+	for {
+		conn, _ := ln.Accept()
+		conns <- conn
+	}
+
 }
 
 func handleClient(client net.Conn, clientid int, msgs chan Message) {
@@ -29,6 +34,16 @@ func handleClient(client net.Conn, clientid int, msgs chan Message) {
 	// Read in new messages as delimited by '\n's
 	// Tidy up each message and add it to the messages channel,
 	// recording which client it came from.
+	reader := bufio.NewReader(client)
+	for {
+		msg, _ := reader.ReadString('\n')
+		msgs <- Message{clientid, msg}
+	}
+
+}
+
+func sendMessage(client net.Conn, msg Message) {
+	fmt.Fprintln(client, msg.message)
 }
 
 func main() {
@@ -38,7 +53,10 @@ func main() {
 	flag.Parse()
 
 	//TODO Create a Listener for TCP connections on the port given above.
-
+	ln, err := net.Listen("tcp", *portPtr)
+	if err != nil {
+		handleError(err)
+	}
 	//Create a channel for connections
 	conns := make(chan net.Conn)
 	//Create a channel for messages
@@ -48,6 +66,7 @@ func main() {
 
 	//Start accepting connections
 	go acceptConns(ln, conns)
+	numClients := 0
 	for {
 		select {
 		case conn := <-conns:
@@ -55,9 +74,20 @@ func main() {
 			// - assign a client ID
 			// - add the client to the clients map
 			// - start to asynchronously handle messages from this client
+			clientId := numClients
+			numClients++
+			clients[clientId] = conn
+			go handleClient(conn, clientId, msgs)
+
 		case msg := <-msgs:
 			//TODO Deal with a new message
 			// Send the message to all clients that aren't the sender
+			for clientId, client := range clients {
+				if clientId != msg.sender {
+					go sendMessage(client, msg)
+				}
+
+			}
 		}
 	}
 }
